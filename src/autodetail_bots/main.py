@@ -1,0 +1,35 @@
+import asyncio
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+
+from autodetail_bots.bot.telegram.middlewares import DbSessionMiddleware
+from autodetail_bots.bot.telegram.search import router as search_router
+from autodetail_bots.bot.telegram.vehicle import router as vehicle_router
+from autodetail_bots.config import Settings
+from autodetail_bots.infrastructure.db.session import create_engine, create_session_factory
+
+
+async def run() -> None:
+    settings = Settings()
+    engine = create_engine(settings.database_url)
+    session_factory = create_session_factory(engine)
+
+    bot = Bot(
+        token=settings.bot_token,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher()
+    dp.update.outer_middleware(DbSessionMiddleware(session_factory))
+    dp.include_router(vehicle_router)
+    dp.include_router(search_router)
+
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await engine.dispose()
+
+
+def main() -> None:
+    asyncio.run(run())

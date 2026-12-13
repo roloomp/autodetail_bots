@@ -1,5 +1,5 @@
 [project]
-name = "autodetail-tg-bot"
+name = "autodetail-bots"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -9,10 +9,14 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "aiogram>=3.34.0",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
 ]
 
 [project.scripts]
-autodetail-tg-bot = "autodetail_tg_bot:main"
+autodetail-bots = "autodetail_bots.main:main"
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]
@@ -24,3 +28,15 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "tab"

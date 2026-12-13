@@ -1,0 +1,44 @@
+from dataclasses import dataclass
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Option:
+    """Элемент списка для выбора: марка, модель, двигатель, категория."""
+
+    id: int
+    name: str
+
+
+@dataclass(frozen=True)
+class Product:
+    id: int
+    article: str
+    name: str
+    manufacturer: str
+    price: Decimal
+    category_id: int
+
+
+@dataclass(frozen=True)
+class StoreStock:
+    store_name: str
+    address: str
+    city: str
+    quantity: int
+
+
+@dataclass(frozen=True)
+class Vehicle:
+    """Автомобиль, выбранный пользователем. Двигатель в MVP на совместимость не влияет."""
+    model_id: int
+    year: int
+
+
+@dataclass(frozen=True)
+class SavedVehicle:
+    """Автомобиль, сохранённый у пользователя."""
+    model_id: int
+    year: int
+    engine_id: int | None
+    label: str  # например, «Toyota Camry, 2018»
