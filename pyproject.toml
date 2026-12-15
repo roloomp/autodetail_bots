@@ -1,7 +1,7 @@
 [project]
 name = "autodetail-bots"
 version = "0.1.0"
-description = "Add your description here"
+description = "Telegram-бот магазина автозапчастей «Автодеталь»: поиск запчастей, совместимость с автомобилем, наличие в магазинах"
 readme = "README.md"
 authors = [
     { name = "kverz", email = "kvezy111@gmail.com" }
@@ -39,4 +39,10 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.format]
 quote-style = "double"
-indent-style = "tab"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.14"
+files = ["src"]
+strict = true
+plugins = ["pydantic.mypy"]

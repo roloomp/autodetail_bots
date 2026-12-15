@@ -5,7 +5,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from autodetail_bots.config import Settings
+from autodetail_bots.config import DbSettings
 from autodetail_bots.infrastructure.db.models import (
     Inventory,
     Product,
@@ -79,31 +79,99 @@ STORES = [
 
 # артикул, название, производитель, цена, подкатегория, совместимость (марка, модель, год от, год до)
 # пустая совместимость = данных нет, на таких товарах проверяется статус «Неизвестно»
-PRODUCTS = [
-    ("OF-1001", "Масляный фильтр", "Toyota", "650", "Масляные фильтры",
-     [("Toyota", "Land Cruiser Prado", 2009, 2023), ("Toyota", "Hilux", 2015, None)]),
-    ("OF-1002", "Масляный фильтр", "Mitsubishi", "540", "Масляные фильтры",
-     [("Mitsubishi", "L200", 2005, 2015), ("Mitsubishi", "Pajero", 2000, 2020)]),
-    ("OF-1003", "Масляный фильтр", "Hyundai", "430", "Масляные фильтры",
-     [("Hyundai", "Solaris", 2010, 2022), ("Kia", "Rio", 2011, 2022), ("Hyundai", "Creta", 2016, None)]),
-    ("OF-1004", "Масляный фильтр", "MANN-FILTER", "780", "Масляные фильтры",
-     [("Subaru", "Forester", 2008, 2018), ("Subaru", "Outback", 2009, 2019)]),
-    ("SP-2001", "Свечи зажигания (комплект 4 шт.)", "NGK", "1900", "Свечи зажигания",
-     [("Toyota", "RAV4", 2005, 2012), ("Toyota", "Camry", 2006, 2017)]),
-    ("SP-2002", "Свечи зажигания (комплект 4 шт.)", "Bosch", "1500", "Свечи зажигания",
-     [("Lada", "Granta", 2011, None), ("Lada", "Vesta", 2015, None), ("Lada", "Niva Legend", 2000, None)]),
-    ("GP-3001", "Свечи накаливания (комплект 4 шт.)", "Denso", "4800", "Свечи накаливания",
-     [("Mitsubishi", "L200", 2005, 2015), ("Toyota", "Hilux", 2015, None)]),
-    ("BP-4001", "Тормозные колодки передние", "Sangsin Brake", "2600", "Тормозные колодки",
-     [("Hyundai", "Solaris", 2010, 2022), ("Kia", "Rio", 2011, 2022)]),
-    ("BP-4002", "Тормозные колодки передние", "Brembo", "5400", "Тормозные колодки",
-     [("Toyota", "Land Cruiser Prado", 2009, 2023), ("Toyota", "RAV4", 2013, None)]),
-    ("BD-4101", "Тормозной диск передний", "TRW", "4100", "Тормозные диски",
-     [("Nissan", "X-Trail", 2007, 2014), ("Subaru", "Forester", 2008, 2018)]),
-    ("SH-5001", "Амортизатор передний", "KYB", "6200", "Амортизаторы",
-     [("Toyota", "Camry", 2011, 2017), ("Nissan", "X-Trail", 2007, 2014)]),
-    ("SH-5002", "Амортизатор задний", "Sachs", "3900", "Амортизаторы",
-     [("УАЗ", "Patriot", 2005, None)]),
+FitmentRow = tuple[str, str, int, int | None]  # марка, модель, год от, год до
+ProductRow = tuple[str, str, str, str, str, list[FitmentRow]]
+
+PRODUCTS: list[ProductRow] = [
+    (
+        "OF-1001",
+        "Масляный фильтр",
+        "Toyota",
+        "650",
+        "Масляные фильтры",
+        [("Toyota", "Land Cruiser Prado", 2009, 2023), ("Toyota", "Hilux", 2015, None)],
+    ),
+    (
+        "OF-1002",
+        "Масляный фильтр",
+        "Mitsubishi",
+        "540",
+        "Масляные фильтры",
+        [("Mitsubishi", "L200", 2005, 2015), ("Mitsubishi", "Pajero", 2000, 2020)],
+    ),
+    (
+        "OF-1003",
+        "Масляный фильтр",
+        "Hyundai",
+        "430",
+        "Масляные фильтры",
+        [("Hyundai", "Solaris", 2010, 2022), ("Kia", "Rio", 2011, 2022), ("Hyundai", "Creta", 2016, None)],
+    ),
+    (
+        "OF-1004",
+        "Масляный фильтр",
+        "MANN-FILTER",
+        "780",
+        "Масляные фильтры",
+        [("Subaru", "Forester", 2008, 2018), ("Subaru", "Outback", 2009, 2019)],
+    ),
+    (
+        "SP-2001",
+        "Свечи зажигания (комплект 4 шт.)",
+        "NGK",
+        "1900",
+        "Свечи зажигания",
+        [("Toyota", "RAV4", 2005, 2012), ("Toyota", "Camry", 2006, 2017)],
+    ),
+    (
+        "SP-2002",
+        "Свечи зажигания (комплект 4 шт.)",
+        "Bosch",
+        "1500",
+        "Свечи зажигания",
+        [("Lada", "Granta", 2011, None), ("Lada", "Vesta", 2015, None), ("Lada", "Niva Legend", 2000, None)],
+    ),
+    (
+        "GP-3001",
+        "Свечи накаливания (комплект 4 шт.)",
+        "Denso",
+        "4800",
+        "Свечи накаливания",
+        [("Mitsubishi", "L200", 2005, 2015), ("Toyota", "Hilux", 2015, None)],
+    ),
+    (
+        "BP-4001",
+        "Тормозные колодки передние",
+        "Sangsin Brake",
+        "2600",
+        "Тормозные колодки",
+        [("Hyundai", "Solaris", 2010, 2022), ("Kia", "Rio", 2011, 2022)],
+    ),
+    (
+        "BP-4002",
+        "Тормозные колодки передние",
+        "Brembo",
+        "5400",
+        "Тормозные колодки",
+        [("Toyota", "Land Cruiser Prado", 2009, 2023), ("Toyota", "RAV4", 2013, None)],
+    ),
+    (
+        "BD-4101",
+        "Тормозной диск передний",
+        "TRW",
+        "4100",
+        "Тормозные диски",
+        [("Nissan", "X-Trail", 2007, 2014), ("Subaru", "Forester", 2008, 2018)],
+    ),
+    (
+        "SH-5001",
+        "Амортизатор передний",
+        "KYB",
+        "6200",
+        "Амортизаторы",
+        [("Toyota", "Camry", 2011, 2017), ("Nissan", "X-Trail", 2007, 2014)],
+    ),
+    ("SH-5002", "Амортизатор задний", "Sachs", "3900", "Амортизаторы", [("УАЗ", "Patriot", 2005, None)]),
     ("BT-6001", "Аккумулятор 60 Ah", "Varta", "9800", "Аккумуляторы", []),
     ("OL-7001", "Моторное масло 5W-30, 4 л", "Mobil", "4200", "Моторные масла", []),
     ("AF-7002", "Антифриз G12, 5 л", "Sintec", "1100", "Антифриз", []),
@@ -187,7 +255,7 @@ async def seed(session: AsyncSession) -> None:
 
 
 async def main() -> None:
-    engine = create_engine(Settings().database_url)
+    engine = create_engine(DbSettings().database_url)
     session_factory = create_session_factory(engine)
     async with session_factory() as session:
         await seed(session)

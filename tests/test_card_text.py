@@ -8,10 +8,10 @@ from autodetail_bots.domain.entities import Product, StoreStock
 NBSP = "\u00a0"
 
 
-def make_card(name: str = "Масляный фильтр", quantity: int = 12) -> ProductCard:
+def make_card(name: str = "Масляный фильтр", quantity: int = 12, vehicle_label: str | None = None) -> ProductCard:
     product = Product(1, "OF-1001", name, "Toyota", Decimal("650.00"), 10)
     stock = [StoreStock("Автодеталь — Центр", "ул. Тестовая, 1", "Якутск", quantity)]
-    return ProductCard(product, Compatibility.YES, stock)
+    return ProductCard(product, Compatibility.YES, stock, vehicle_label)
 
 
 def test_price_whole():
@@ -45,7 +45,7 @@ def test_card_escapes_html():
 
 
 def test_card_shows_vehicle():
-    text = format_card(make_card(), "Toyota Camry, 2018")
+    text = format_card(make_card(vehicle_label="Toyota Camry, 2018"))
     assert "Автомобиль: Toyota Camry, 2018" in text
 
 

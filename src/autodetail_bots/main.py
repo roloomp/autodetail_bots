@@ -1,9 +1,11 @@
 import asyncio
+import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
+from autodetail_bots.bot.telegram.errors import router as errors_router
 from autodetail_bots.bot.telegram.middlewares import DbSessionMiddleware
 from autodetail_bots.bot.telegram.search import router as search_router
 from autodetail_bots.bot.telegram.vehicle import router as vehicle_router
@@ -22,6 +24,7 @@ async def run() -> None:
     )
     dp = Dispatcher()
     dp.update.outer_middleware(DbSessionMiddleware(session_factory))
+    dp.include_router(errors_router)
     dp.include_router(vehicle_router)
     dp.include_router(search_router)
 
@@ -32,4 +35,5 @@ async def run() -> None:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     asyncio.run(run())

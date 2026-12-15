@@ -47,10 +47,11 @@ async def show_product(
     session: AsyncSession,
     state: FSMContext,
 ) -> None:
-    rendered = await render_card(session, state, callback.from_user.id, callback_data.id)
+    rendered = await render_card(session, callback.from_user.id, callback_data.id)
     if rendered is None:
         await callback.answer("Товар не найден", show_alert=True)
         return
+    await state.update_data(product_id=callback_data.id)  # чтобы вернуться к товару из выбора автомобиля
     await callback.answer()
     text, markup = rendered
     if isinstance(callback.message, Message):

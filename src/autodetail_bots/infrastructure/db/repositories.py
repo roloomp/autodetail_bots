@@ -25,13 +25,16 @@ class CatalogRepository:
         rows = await self._session.execute(stmt)
         return [Option(r.id, r.name) for r in rows.scalars()]
 
+    # Задел под подробный поиск, пока не используется.
     async def list_categories(self, parent_id: int | None = None) -> list[Option]:
         """Корневые категории (parent_id=None) или подкатегории. Пустой список значит, что это конечная категория."""
-        condition = m.ProductCategory.parent_id.is_(None) if parent_id is None \
-            else m.ProductCategory.parent_id == parent_id
+        condition = (
+            m.ProductCategory.parent_id.is_(None) if parent_id is None else m.ProductCategory.parent_id == parent_id
+        )
         rows = await self._session.execute(select(m.ProductCategory).where(condition).order_by(m.ProductCategory.name))
         return [Option(r.id, r.name) for r in rows.scalars()]
 
+    # Задел под подробный поиск, пока не используется.
     async def list_products(self, category_id: int) -> list[Product]:
         stmt = select(m.Product).where(m.Product.category_id == category_id).order_by(m.Product.name, m.Product.price)
         rows = await self._session.execute(stmt)
@@ -78,7 +81,6 @@ class CatalogRepository:
         rows = await self._session.execute(stmt)
         return [StoreStock(*row) for row in rows.all()]
 
-
     @staticmethod
     def _to_product(row: m.Product) -> Product:
         return Product(row.id, row.article, row.name, row.manufacturer, row.price, row.category_id)
@@ -101,6 +103,7 @@ class UserRepository:
         return SavedVehicle(row.model_id, row.year, row.engine_id, f"{row[3]} {row[4]}, {row.year}")
 
     async def save_vehicle(self, telegram_id: int, model_id: int, year: int, engine_id: int | None) -> None:
+        """Запоминает автомобиль пользователя. Коммит делает DbSessionMiddleware после успешного хендлера."""
         values = {"model_id": model_id, "year": year, "engine_id": engine_id}
         stmt = (
             pg_insert(m.User)
@@ -108,4 +111,3 @@ class UserRepository:
             .on_conflict_do_update(index_elements=[m.User.telegram_id], set_=values)
         )
         await self._session.execute(stmt)
-        await self._session.commit()

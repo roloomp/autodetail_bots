@@ -31,6 +31,7 @@ class StoreStock:
 @dataclass(frozen=True)
 class Vehicle:
     """Автомобиль, выбранный пользователем. Двигатель в MVP на совместимость не влияет."""
+
     model_id: int
     year: int
 
@@ -38,6 +39,7 @@ class Vehicle:
 @dataclass(frozen=True)
 class SavedVehicle:
     """Автомобиль, сохранённый у пользователя."""
+
     model_id: int
     year: int
     engine_id: int | None

@@ -16,6 +16,10 @@ class DbSessionMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
+        # Одна сессия и одна транзакция на обращение к боту: коммит только если хендлер отработал без ошибки,
+        # при исключении сессия закрывается без коммита и изменения откатываются.
         async with self._session_factory() as session:
             data["session"] = session
-            return await handler(event, data)
+            result = await handler(event, data)
+            await session.commit()
+            return result

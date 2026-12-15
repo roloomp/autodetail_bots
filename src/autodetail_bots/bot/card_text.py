@@ -20,11 +20,12 @@ def format_price(price: Decimal) -> str:
         number = f"{price:,.2f}".replace(",", NBSP).replace(".", ",")
     return f"{number}{NBSP}₽"
 
+
 def format_quantity(quantity: int) -> str:
     return f"{quantity} шт." if quantity > 0 else "нет в наличии"
 
 
-def format_card(card: ProductCard, vehicle_label: str | None = None) -> str:
+def format_card(card: ProductCard) -> str:
     """Текст карточки товара для Telegram (parse_mode=HTML)."""
     product = card.product
     lines = [
@@ -33,8 +34,8 @@ def format_card(card: ProductCard, vehicle_label: str | None = None) -> str:
         f"Производитель: {escape(product.manufacturer)}",
         f"Цена: {format_price(product.price)}",
     ]
-    if vehicle_label:
-        lines.append(f"Автомобиль: {escape(vehicle_label)}")
+    if card.vehicle_label:
+        lines.append(f"Автомобиль: {escape(card.vehicle_label)}")
     lines.append(f"Совместимость: {COMPATIBILITY_TEXT[card.compatibility]}")
     lines += ["", "<b>Магазины:</b>"]
     for stock in card.stock:

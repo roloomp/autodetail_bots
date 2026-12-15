@@ -16,6 +16,13 @@ CAR_BACK_MODELS = "car_back_models"
 CAR_BACK_YEAR = "car_back_year"
 
 
+MAX_TITLE_LENGTH = 40
+
+
+def _short(text: str, limit: int = MAX_TITLE_LENGTH) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 class ProductCallback(CallbackData, prefix="product"):
     id: int
 
@@ -36,7 +43,8 @@ def products_keyboard(products: list[Product]) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for product in products:
         price = format_price(product.price)
-        text = f"{product.name} · {product.manufacturer} · {price}"
+        title = _short(f"{product.name} · {product.manufacturer}")
+        text = f"{title} · {price}"
         builder.button(text=text, callback_data=ProductCallback(id=product.id))
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="← В начало", callback_data=BACK_TO_START))

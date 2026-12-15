@@ -69,7 +69,7 @@ class ProductFitment(Base):
     __tablename__ = "product_fitments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     model_id: Mapped[int] = mapped_column(ForeignKey("vehicle_models.id"))
     year_from: Mapped[int | None]
     year_to: Mapped[int | None]

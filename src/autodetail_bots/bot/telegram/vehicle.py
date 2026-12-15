@@ -1,5 +1,3 @@
-from datetime import date
-
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -20,13 +18,13 @@ from autodetail_bots.bot.telegram.keyboards import (
     options_keyboard,
     year_keyboard,
 )
+from autodetail_bots.domain.year import MIN_YEAR, max_year, parse_year
 from autodetail_bots.infrastructure.db.repositories import CatalogRepository, UserRepository
 
 router = Router()
 
 YEAR_PROMPT = "Напиши год выпуска автомобиля, например 2015."
 LOST_TEXT = "Что-то потерялось. Напиши название или артикул, и я поищу заново."
-MIN_YEAR = 1970
 
 
 class VehicleForm(StatesGroup):
@@ -56,7 +54,7 @@ async def _ask_year(message: Message, state: FSMContext) -> None:
 
 async def _show_card(message: Message, session: AsyncSession, state: FSMContext, user_id: int) -> None:
     product_id = (await state.get_data()).get("product_id")
-    rendered = await render_card(session, state, user_id, product_id) if product_id else None
+    rendered = await render_card(session, user_id, product_id) if product_id else None
     if rendered is None:
         await message.edit_text(LOST_TEXT)
         return
@@ -122,10 +120,9 @@ async def back_to_year(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(VehicleForm.year, F.text)
 async def year_entered(message: Message, session: AsyncSession, state: FSMContext) -> None:
-    text = (message.text or "").strip()
-    max_year = date.today().year + 1
-    if not text.isdigit() or not MIN_YEAR <= int(text) <= max_year:
-        await message.answer(f"Нужен год числом от {MIN_YEAR} до {max_year}. Попробуй ещё раз.")
+    year = parse_year(message.text or "")
+    if year is None:
+        await message.answer(f"Нужен год из четырёх цифр, от {MIN_YEAR} до {max_year()}. Попробуй ещё раз.")
         return
 
     await state.set_state(None)
@@ -134,7 +131,7 @@ async def year_entered(message: Message, session: AsyncSession, state: FSMContex
         await message.answer(LOST_TEXT)
         return
 
-    await state.update_data(year=int(text))
+    await state.update_data(year=year)
     engines = await CatalogRepository(session).list_engines(model_id)
     await message.answer("Выбери двигатель:", reply_markup=engines_keyboard(engines))
 
@@ -156,7 +153,5 @@ async def engine_chosen(
         await callback.message.edit_text(LOST_TEXT)
         return
 
-    await UserRepository(session).save_vehicle(
-        callback.from_user.id, model_id, year, callback_data.id or None
-    )
+    await UserRepository(session).save_vehicle(callback.from_user.id, model_id, year, callback_data.id or None)
     await _show_card(callback.message, session, state, callback.from_user.id)
