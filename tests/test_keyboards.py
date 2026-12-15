@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from autodetail_bots.bot.telegram.keyboards import MAX_TITLE_LENGTH, products_keyboard
+from autodetail_bots.bot.telegram.keyboards import CAR_PICK, MAX_TITLE_LENGTH, home_keyboard, products_keyboard
 from autodetail_bots.domain.entities import Product
 
 
@@ -28,3 +28,15 @@ def test_long_title_is_shortened_but_price_stays():
 
 def test_back_to_start_button_is_last():
     assert button_texts([make_product("Фильтр")])[-1] == "← В начало"
+
+
+def test_home_keyboard_offers_to_pick_vehicle():
+    button = home_keyboard(has_vehicle=False).inline_keyboard[0][0]
+    assert button.text == "🚗 Подобрать по автомобилю"
+    assert button.callback_data == CAR_PICK
+
+
+def test_home_keyboard_offers_to_change_vehicle():
+    button = home_keyboard(has_vehicle=True).inline_keyboard[0][0]
+    assert button.text == "🚗 Сменить автомобиль"
+    assert button.callback_data == CAR_PICK

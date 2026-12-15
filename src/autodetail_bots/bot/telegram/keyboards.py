@@ -9,7 +9,8 @@ from autodetail_bots.domain.entities import Option, Product
 
 BACK_TO_RESULTS = "back_to_results"
 BACK_TO_START = "back_to_start"
-CAR_START = "car_start"
+CAR_START = "car_start"  # выбор автомобиля из карточки товара
+CAR_PICK = "car_pick"  # выбор автомобиля с главного экрана
 CAR_CANCEL = "car_cancel"
 CAR_BACK_MAKES = "car_back_makes"
 CAR_BACK_MODELS = "car_back_models"
@@ -48,6 +49,13 @@ def products_keyboard(products: list[Product]) -> InlineKeyboardMarkup:
         builder.button(text=text, callback_data=ProductCallback(id=product.id))
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="← В начало", callback_data=BACK_TO_START))
+    return builder.as_markup()
+
+
+def home_keyboard(has_vehicle: bool) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    text = "🚗 Сменить автомобиль" if has_vehicle else "🚗 Подобрать по автомобилю"
+    builder.button(text=text, callback_data=CAR_PICK)
     return builder.as_markup()
 
 

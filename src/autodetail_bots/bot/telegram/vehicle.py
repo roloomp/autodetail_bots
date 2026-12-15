@@ -5,11 +5,13 @@ from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from autodetail_bots.bot.telegram.card import render_card
+from autodetail_bots.bot.telegram.home import render_home
 from autodetail_bots.bot.telegram.keyboards import (
     CAR_BACK_MAKES,
     CAR_BACK_MODELS,
     CAR_BACK_YEAR,
     CAR_CANCEL,
+    CAR_PICK,
     CAR_START,
     EngineCallback,
     MakeCallback,
@@ -26,16 +28,26 @@ router = Router()
 YEAR_PROMPT = "Напиши год выпуска автомобиля, например 2015."
 LOST_TEXT = "Что-то потерялось. Напиши название или артикул, и я поищу заново."
 
+# Откуда пользователь пришёл к выбору автомобиля и куда вернуть его после выбора или отмены.
+FLOW_CARD = "card"  # из карточки товара
+FLOW_HOME = "home"  # с главного экрана
+
 
 class VehicleForm(StatesGroup):
     year = State()
 
 
-async def _show_makes(message: Message, session: AsyncSession) -> None:
+async def _flow(state: FSMContext) -> str:
+    flow = (await state.get_data()).get("vehicle_flow")
+    return FLOW_CARD if flow == FLOW_CARD else FLOW_HOME
+
+
+async def _show_makes(message: Message, session: AsyncSession, state: FSMContext) -> None:
     makes = await CatalogRepository(session).list_makes()
+    back_text = "← К товару" if await _flow(state) == FLOW_CARD else "← В начало"
     await message.edit_text(
         "Выбери марку автомобиля:",
-        reply_markup=options_keyboard(makes, lambda i: MakeCallback(id=i), "← К товару", CAR_CANCEL),
+        reply_markup=options_keyboard(makes, lambda i: MakeCallback(id=i), back_text, CAR_CANCEL),
     )
 
 
@@ -62,11 +74,28 @@ async def _show_card(message: Message, session: AsyncSession, state: FSMContext,
     await message.edit_text(text, reply_markup=markup)
 
 
-@router.callback_query(F.data.in_({CAR_START, CAR_BACK_MAKES}))
-async def start_choosing(callback: CallbackQuery, session: AsyncSession) -> None:
+async def _finish(message: Message, session: AsyncSession, state: FSMContext, user_id: int) -> None:
+    """Вернуть пользователя туда, откуда он пришёл: к карточке товара или на главный экран."""
+    if await _flow(state) == FLOW_CARD:
+        await _show_card(message, session, state, user_id)
+        return
+    text, markup = await render_home(session, user_id)
+    await message.edit_text(text, reply_markup=markup)
+
+
+@router.callback_query(F.data.in_({CAR_START, CAR_PICK}))
+async def start_choosing(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
+    await callback.answer()
+    await state.update_data(vehicle_flow=FLOW_CARD if callback.data == CAR_START else FLOW_HOME)
+    if isinstance(callback.message, Message):
+        await _show_makes(callback.message, session, state)
+
+
+@router.callback_query(F.data == CAR_BACK_MAKES)
+async def back_to_makes(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
     await callback.answer()
     if isinstance(callback.message, Message):
-        await _show_makes(callback.message, session)
+        await _show_makes(callback.message, session, state)
 
 
 @router.callback_query(F.data == CAR_CANCEL)
@@ -74,7 +103,7 @@ async def cancel_choosing(callback: CallbackQuery, session: AsyncSession, state:
     await callback.answer()
     await state.set_state(None)
     if isinstance(callback.message, Message):
-        await _show_card(callback.message, session, state, callback.from_user.id)
+        await _finish(callback.message, session, state, callback.from_user.id)
 
 
 @router.callback_query(MakeCallback.filter())
@@ -100,7 +129,7 @@ async def back_to_models(callback: CallbackQuery, session: AsyncSession, state: 
     if make_id:
         await _show_models(callback.message, session, make_id)
     else:
-        await _show_makes(callback.message, session)
+        await _show_makes(callback.message, session, state)
 
 
 @router.callback_query(ModelCallback.filter())
@@ -154,4 +183,4 @@ async def engine_chosen(
         return
 
     await UserRepository(session).save_vehicle(callback.from_user.id, model_id, year, callback_data.id or None)
-    await _show_card(callback.message, session, state, callback.from_user.id)
+    await _finish(callback.message, session, state, callback.from_user.id)

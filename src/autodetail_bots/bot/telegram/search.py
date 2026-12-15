@@ -5,6 +5,7 @@ from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from autodetail_bots.bot.telegram.card import render_card
+from autodetail_bots.bot.telegram.home import render_home
 from autodetail_bots.bot.telegram.keyboards import (
     BACK_TO_RESULTS,
     BACK_TO_START,
@@ -15,18 +16,15 @@ from autodetail_bots.infrastructure.db.repositories import CatalogRepository
 
 router = Router()
 
-START_TEXT = (
-    "Привет! Я бот магазина «Автодеталь».\n\n"
-    "Напиши название запчасти или артикул, например «масляный фильтр» или OF-1001, "
-    "и я покажу цену и наличие по магазинам."
-)
 RESULTS_EXPIRED_TEXT = "Результаты устарели. Напиши название или артикул, и я поищу заново."
 
 
 @router.message(CommandStart())
-async def start(message: Message, state: FSMContext) -> None:
+async def start(message: Message, session: AsyncSession, state: FSMContext) -> None:
     await state.set_state(None)
-    await message.answer(START_TEXT)
+    user_id = message.from_user.id if message.from_user else message.chat.id  # в личном чате это одно и то же
+    text, markup = await render_home(session, user_id)
+    await message.answer(text, reply_markup=markup)
 
 
 @router.message(StateFilter(None), F.text, ~F.text.startswith("/"))
@@ -72,8 +70,9 @@ async def back_to_results(callback: CallbackQuery, session: AsyncSession, state:
 
 
 @router.callback_query(F.data == BACK_TO_START)
-async def back_to_start(callback: CallbackQuery, state: FSMContext) -> None:
+async def back_to_start(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
     await callback.answer()
     await state.update_data(query=None, product_id=None)
     if isinstance(callback.message, Message):
-        await callback.message.edit_text(START_TEXT)
+        text, markup = await render_home(session, callback.from_user.id)
+        await callback.message.edit_text(text, reply_markup=markup)
