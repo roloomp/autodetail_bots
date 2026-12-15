@@ -9,6 +9,7 @@ from autodetail_bots.domain.entities import Option, Product
 
 BACK_TO_RESULTS = "back_to_results"
 BACK_TO_START = "back_to_start"
+CATALOG = "catalog"  # корень каталога
 CAR_START = "car_start"  # выбор автомобиля из карточки товара
 CAR_PICK = "car_pick"  # выбор автомобиля с главного экрана
 CAR_CANCEL = "car_cancel"
@@ -28,6 +29,17 @@ class ProductCallback(CallbackData, prefix="product"):
     id: int
 
 
+class CategoryCallback(CallbackData, prefix="cat"):
+    id: int
+
+
+class CategoryProductCallback(CallbackData, prefix="catprod"):
+    """Товар, открытый из списка категории (чтобы карточка вернула именно в эту категорию)."""
+
+    id: int
+    category_id: int
+
+
 class MakeCallback(CallbackData, prefix="make"):
     id: int
 
@@ -40,30 +52,42 @@ class EngineCallback(CallbackData, prefix="engine"):
     id: int  # 0 = двигатель не выбран
 
 
-def products_keyboard(products: list[Product]) -> InlineKeyboardMarkup:
+def products_keyboard(
+    products: list[Product],
+    back_text: str = "← В начало",
+    back_data: str = BACK_TO_START,
+    category_id: int | None = None,
+) -> InlineKeyboardMarkup:
+    """Список товаров кнопками. Для списка категории передай category_id, тогда карточка вернёт в эту категорию."""
     builder = InlineKeyboardBuilder()
     for product in products:
         price = format_price(product.price)
         title = _short(f"{product.name} · {product.manufacturer}")
         text = f"{title} · {price}"
-        builder.button(text=text, callback_data=ProductCallback(id=product.id))
+        if category_id is None:
+            callback_data: CallbackData = ProductCallback(id=product.id)
+        else:
+            callback_data = CategoryProductCallback(id=product.id, category_id=category_id)
+        builder.button(text=text, callback_data=callback_data)
     builder.adjust(1)
-    builder.row(InlineKeyboardButton(text="← В начало", callback_data=BACK_TO_START))
+    builder.row(InlineKeyboardButton(text=back_text, callback_data=back_data))
     return builder.as_markup()
 
 
 def home_keyboard(has_vehicle: bool) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
+    builder.button(text="📂 Каталог", callback_data=CATALOG)
     text = "🚗 Сменить автомобиль" if has_vehicle else "🚗 Подобрать по автомобилю"
     builder.button(text=text, callback_data=CAR_PICK)
+    builder.adjust(1)
     return builder.as_markup()
 
 
-def card_keyboard(has_vehicle: bool) -> InlineKeyboardMarkup:
+def card_keyboard(has_vehicle: bool, back_text: str, back_data: str) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     text = "🚗 Сменить автомобиль" if has_vehicle else "🚗 Проверить совместимость"
     builder.button(text=text, callback_data=CAR_START)
-    builder.button(text="← К результатам", callback_data=BACK_TO_RESULTS)
+    builder.button(text=back_text, callback_data=back_data)
     builder.adjust(1)
     return builder.as_markup()
 

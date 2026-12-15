@@ -4,7 +4,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from autodetail_bots.bot.telegram.card import render_card
+from autodetail_bots.bot.telegram.card import reopen_card
 from autodetail_bots.bot.telegram.home import render_home
 from autodetail_bots.bot.telegram.keyboards import (
     CAR_BACK_MAKES,
@@ -65,8 +65,7 @@ async def _ask_year(message: Message, state: FSMContext) -> None:
 
 
 async def _show_card(message: Message, session: AsyncSession, state: FSMContext, user_id: int) -> None:
-    product_id = (await state.get_data()).get("product_id")
-    rendered = await render_card(session, user_id, product_id) if product_id else None
+    rendered = await reopen_card(session, state, user_id)
     if rendered is None:
         await message.edit_text(LOST_TEXT)
         return

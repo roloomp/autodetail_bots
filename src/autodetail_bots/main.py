@@ -5,6 +5,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
+from autodetail_bots.bot.telegram.catalog import router as catalog_router
 from autodetail_bots.bot.telegram.errors import router as errors_router
 from autodetail_bots.bot.telegram.middlewares import DbSessionMiddleware
 from autodetail_bots.bot.telegram.search import router as search_router
@@ -26,6 +27,7 @@ async def run() -> None:
     dp.update.outer_middleware(DbSessionMiddleware(session_factory))
     dp.include_router(errors_router)
     dp.include_router(vehicle_router)
+    dp.include_router(catalog_router)
     dp.include_router(search_router)
 
     try:

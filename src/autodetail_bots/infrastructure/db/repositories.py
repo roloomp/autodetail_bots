@@ -3,7 +3,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from autodetail_bots.domain.compatibility import Fitment
-from autodetail_bots.domain.entities import Option, Product, SavedVehicle, StoreStock
+from autodetail_bots.domain.entities import Category, Option, Product, SavedVehicle, StoreStock
 from autodetail_bots.infrastructure.db import models as m
 
 
@@ -25,7 +25,10 @@ class CatalogRepository:
         rows = await self._session.execute(stmt)
         return [Option(r.id, r.name) for r in rows.scalars()]
 
-    # Задел под подробный поиск, пока не используется.
+    async def get_category(self, category_id: int) -> Category | None:
+        row = await self._session.get(m.ProductCategory, category_id)
+        return Category(row.id, row.name, row.parent_id) if row else None
+
     async def list_categories(self, parent_id: int | None = None) -> list[Option]:
         """Корневые категории (parent_id=None) или подкатегории. Пустой список значит, что это конечная категория."""
         condition = (
@@ -34,9 +37,14 @@ class CatalogRepository:
         rows = await self._session.execute(select(m.ProductCategory).where(condition).order_by(m.ProductCategory.name))
         return [Option(r.id, r.name) for r in rows.scalars()]
 
-    # Задел под подробный поиск, пока не используется.
-    async def list_products(self, category_id: int) -> list[Product]:
-        stmt = select(m.Product).where(m.Product.category_id == category_id).order_by(m.Product.name, m.Product.price)
+    async def list_products(self, category_id: int, limit: int = 30) -> list[Product]:
+        """Товары категории. Лимит нужен, потому что в Telegram не больше 100 кнопок в сообщении."""
+        stmt = (
+            select(m.Product)
+            .where(m.Product.category_id == category_id)
+            .order_by(m.Product.name, m.Product.price)
+            .limit(limit)
+        )
         rows = await self._session.execute(stmt)
         return [self._to_product(r) for r in rows.scalars()]
 

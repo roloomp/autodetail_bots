@@ -4,7 +4,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from autodetail_bots.bot.telegram.card import render_card
+from autodetail_bots.bot.telegram.card import open_card
 from autodetail_bots.bot.telegram.home import render_home
 from autodetail_bots.bot.telegram.keyboards import (
     BACK_TO_RESULTS,
@@ -45,11 +45,10 @@ async def show_product(
     session: AsyncSession,
     state: FSMContext,
 ) -> None:
-    rendered = await render_card(session, callback.from_user.id, callback_data.id)
+    rendered = await open_card(session, state, callback.from_user.id, callback_data.id)
     if rendered is None:
         await callback.answer("Товар не найден", show_alert=True)
         return
-    await state.update_data(product_id=callback_data.id)  # чтобы вернуться к товару из выбора автомобиля
     await callback.answer()
     text, markup = rendered
     if isinstance(callback.message, Message):

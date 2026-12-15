@@ -11,6 +11,13 @@ class Option:
 
 
 @dataclass(frozen=True)
+class Category:
+    id: int
+    name: str
+    parent_id: int | None  # None у корневой категории
+
+
+@dataclass(frozen=True)
 class Product:
     id: int
     article: str
