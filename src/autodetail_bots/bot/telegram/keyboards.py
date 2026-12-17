@@ -97,7 +97,9 @@ def products_keyboard(
     for item in page.items:
         product = item.product
         price = format_price(product.price)
-        title = _short(f"{product.name} · {product.manufacturer}")
+        if product.price_is_from:
+            price = f"от {price}"
+        title = _short(" · ".join(part for part in (product.name, product.manufacturer) if part))
         icon = f"{STATUS_ICONS[item.compatibility]} " if item.compatibility else ""
         builder.button(
             text=f"{icon}{title} · {price}",

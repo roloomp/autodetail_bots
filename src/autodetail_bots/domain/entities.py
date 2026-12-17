@@ -23,8 +23,9 @@ class Product:
     article: str
     name: str
     manufacturer: str
-    price: Decimal
-    category_id: int
+    price: Decimal | None  # None: действующая цена не задана
+    category_id: int | None
+    price_is_from: bool = False  # True: price это минимальная цена среди вариантов товара
 
 
 @dataclass(frozen=True)

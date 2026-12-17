@@ -1,3 +1,4 @@
+from dataclasses import replace
 from decimal import Decimal
 
 from autodetail_bots.application.product_card import ProductCard
@@ -24,6 +25,33 @@ def test_price_thousands():
 
 def test_price_with_kopecks():
     assert format_price(Decimal("1234.50")) == f"1{NBSP}234,50{NBSP}₽"
+
+
+def test_card_without_price():
+    card = make_card()
+    card = replace(card, product=replace(card.product, price=None))
+    assert "Цена: уточняйте" in format_card(card)
+
+
+def test_card_skips_empty_fields():
+    card = make_card()
+    card = replace(
+        card,
+        product=replace(card.product, article="", manufacturer="", price_is_from=True),
+        stock=[StoreStock("Склад", "", "", 0)],
+    )
+    text = format_card(card)
+    assert "Артикул" not in text
+    assert "Производитель" not in text
+    assert f"Цена: от 650{NBSP}₽" in text
+    assert "• Склад: нет в наличии" in text
+
+
+def test_card_fits_telegram_limit():
+    card = make_card(name="Ф" * 2000)
+    text = format_card(replace(card, stock=card.stock * 500))
+    assert len(text) <= 4096
+    assert "…и ещё магазинов:" in text
 
 
 def test_quantity_zero():

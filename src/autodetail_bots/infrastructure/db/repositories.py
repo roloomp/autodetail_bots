@@ -1,10 +1,80 @@
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from autodetail_bots.domain.compatibility import Fitment
 from autodetail_bots.domain.entities import Category, Option, Product, SavedVehicle, StoreStock
+from autodetail_bots.domain.stock import sellable_quantity
 from autodetail_bots.infrastructure.db import models as m
+
+
+def _filled(column: InstrumentedAttribute[str] | InstrumentedAttribute[str | None]) -> ColumnElement[str | None]:
+    """Значение без пробелов по краям; NULL вместо пустой строки."""
+    return func.nullif(func.btrim(column, " \t\r\n\u00a0"), "")
+
+
+_NAME = func.coalesce(_filled(m.Product.name), _filled(m.Product.full_name), "Без названия")
+_MANUFACTURER = func.coalesce(_filled(m.Product.manufacturer), _filled(m.Product.brand), "")
+_ARTICLE = func.coalesce(_filled(m.Product.article), "")
+_VISIBLE = m.Product.is_active.is_(True)
+
+
+def _latest_price(characteristic: ColumnElement[bool]) -> Select[tuple[Decimal | None]]:
+    """Последняя вступившая в силу розничная цена в рублях. Нулевая или отрицательная даёт NULL.
+
+    Отбор по знаку идёт после выбора последней записи: если цену обнулили, старая не возвращается.
+    """
+    return (
+        select(case((m.ProductPrice.amount > 0, m.ProductPrice.amount)).label("amount"))
+        .where(
+            m.ProductPrice.product_id == m.Product.id,
+            characteristic,
+            m.ProductPrice.price_type == m.RETAIL_PRICE,
+            m.ProductPrice.currency == m.CURRENCY_RUB,
+            m.ProductPrice.valid_from <= func.now(),
+        )
+        .order_by(m.ProductPrice.valid_from.desc())
+        .limit(1)
+    )
+
+
+def _base_price() -> ScalarSelect[Decimal | None]:
+    return _latest_price(m.ProductPrice.characteristic_id.is_(None)).correlate(m.Product).scalar_subquery()
+
+
+def _variant_price() -> ScalarSelect[Decimal | None]:
+    """Минимальная действующая цена среди характеристик товара."""
+    latest = (
+        _latest_price(m.ProductPrice.characteristic_id == m.ProductCharacteristic.id)
+        .correlate(m.Product, m.ProductCharacteristic)
+        .scalar_subquery()
+    )
+    return (
+        select(func.min(latest))
+        .where(m.ProductCharacteristic.product_id == m.Product.id)
+        .correlate(m.Product)
+        .scalar_subquery()
+    )
+
+
+def _select_products() -> tuple[Select[*tuple[Any, ...]], ColumnElement[Any]]:
+    """Запрос видимых товаров со всеми полями для показа и выражение цены для сортировки."""
+    base = _base_price()
+    price = func.coalesce(base, _variant_price())
+    stmt = select(
+        m.Product.id,
+        _ARTICLE,
+        _NAME,
+        _MANUFACTURER,
+        price,
+        m.Product.category_id,
+        and_(base.is_(None), price.is_not(None)),
+    ).where(_VISIBLE)
+    return stmt, price
 
 
 class CatalogRepository:
@@ -38,14 +108,14 @@ class CatalogRepository:
         return [Option(r.id, r.name) for r in rows.scalars()]
 
     async def count_products(self, category_id: int) -> int:
-        stmt = select(func.count()).select_from(m.Product).where(m.Product.category_id == category_id)
+        stmt = select(func.count()).select_from(m.Product).where(m.Product.category_id == category_id, _VISIBLE)
         return (await self._session.execute(stmt)).scalar_one()
 
     async def list_products(self, category_id: int, limit: int, offset: int = 0) -> list[Product]:
         return await self._page(m.Product.category_id == category_id, limit, offset)
 
     async def count_search(self, query: str) -> int:
-        stmt = select(func.count()).select_from(m.Product).where(self._search_condition(query))
+        stmt = select(func.count()).select_from(m.Product).where(self._search_condition(query), _VISIBLE)
         return (await self._session.execute(stmt)).scalar_one()
 
     async def search_products(self, query: str, limit: int, offset: int = 0) -> list[Product]:
@@ -53,15 +123,10 @@ class CatalogRepository:
 
     async def _page(self, condition: ColumnElement[bool], limit: int, offset: int) -> list[Product]:
         # id в сортировке нужен, чтобы товары с одинаковыми названием и ценой не прыгали между страницами
-        stmt = (
-            select(m.Product)
-            .where(condition)
-            .order_by(m.Product.name, m.Product.price, m.Product.id)
-            .limit(limit)
-            .offset(offset)
-        )
+        stmt, price = _select_products()
+        stmt = stmt.where(condition).order_by(_NAME, price.asc().nulls_last(), m.Product.id).limit(limit).offset(offset)
         rows = await self._session.execute(stmt)
-        return [self._to_product(r) for r in rows.scalars()]
+        return [Product(*row) for row in rows]
 
     @staticmethod
     def _search_condition(query: str) -> ColumnElement[bool]:
@@ -71,6 +136,8 @@ class CatalogRepository:
             m.Product.article.ilike(pattern, escape="\\"),
             m.Product.name.ilike(pattern, escape="\\"),
             m.Product.manufacturer.ilike(pattern, escape="\\"),
+            m.Product.brand.ilike(pattern, escape="\\"),
+            m.Product.full_name.ilike(pattern, escape="\\"),
         )
 
     async def model_exists(self, model_id: int) -> bool:
@@ -85,8 +152,9 @@ class CatalogRepository:
         return result
 
     async def get_product(self, product_id: int) -> Product | None:
-        row = await self._session.get(m.Product, product_id)
-        return self._to_product(row) if row else None
+        stmt, _ = _select_products()
+        row = (await self._session.execute(stmt.where(m.Product.id == product_id))).first()
+        return Product(*row) if row else None
 
     async def get_fitments(self, product_id: int) -> list[Fitment]:
         stmt = select(m.ProductFitment).where(m.ProductFitment.product_id == product_id)
@@ -94,22 +162,35 @@ class CatalogRepository:
         return [Fitment(r.model_id, r.year_from, r.year_to) for r in rows.scalars()]
 
     async def get_stock(self, product_id: int) -> list[StoreStock]:
-        """Все магазины с остатком товара. Если записи об остатке нет, считаем 0."""
+        """Все работающие магазины с остатком товара. Если записи об остатке нет, считаем 0.
+
+        Характеристики бот пока не показывает, поэтому остатки по всем вариантам товара складываются.
+        """
         stmt = (
-            select(m.Store.name, m.Store.address, m.Store.city, func.coalesce(m.Inventory.quantity, 0))
+            select(
+                m.Store.id,
+                func.coalesce(_filled(m.Store.name), "Магазин"),
+                func.coalesce(_filled(m.Store.address), ""),
+                func.coalesce(_filled(m.Store.city), ""),
+                m.Inventory.quantity,
+                m.Inventory.available_quantity,
+            )
             .select_from(m.Store)
             .outerjoin(
                 m.Inventory,
                 and_(m.Inventory.store_id == m.Store.id, m.Inventory.product_id == product_id),
             )
+            .where(m.Store.is_active.is_(True))
             .order_by(m.Store.id)
         )
-        rows = await self._session.execute(stmt)
-        return [StoreStock(*row) for row in rows.all()]
-
-    @staticmethod
-    def _to_product(row: m.Product) -> Product:
-        return Product(row.id, row.article, row.name, row.manufacturer, row.price, row.category_id)
+        stores: dict[int, tuple[str, str, str]] = {}
+        stock: dict[int, list[tuple[Decimal, Decimal | None]]] = {}
+        for store_id, name, address, city, quantity, available in await self._session.execute(stmt):
+            stores[store_id] = (name, address, city)
+            rows = stock.setdefault(store_id, [])
+            if quantity is not None:
+                rows.append((quantity, available))
+        return [StoreStock(*store, sellable_quantity(stock[store_id])) for store_id, store in stores.items()]
 
 
 class UserRepository:

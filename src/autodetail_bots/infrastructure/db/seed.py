@@ -11,6 +11,7 @@ from autodetail_bots.infrastructure.db.models import (
     Product,
     ProductCategory,
     ProductFitment,
+    ProductPrice,
     Store,
     VehicleEngine,
     VehicleMake,
@@ -225,11 +226,11 @@ async def seed(session: AsyncSession) -> None:
             article=article,
             name=name,
             manufacturer=manufacturer,
-            price=Decimal(price),
             category_id=category_ids[category],
         )
         session.add(product)
         await session.flush()
+        session.add(ProductPrice(product_id=product.id, amount=Decimal(price)))
         for make_name, model_name, year_from, year_to in fitments:
             session.add(
                 ProductFitment(
