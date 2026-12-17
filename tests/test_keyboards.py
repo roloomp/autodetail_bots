@@ -2,14 +2,15 @@ from decimal import Decimal
 
 from aiogram.types import InlineKeyboardMarkup
 
+from autodetail_bots.application.product_list import ListedProduct, ProductPage
 from autodetail_bots.bot.telegram.keyboards import (
-    BACK_TO_RESULTS,
     BACK_TO_START,
     CAR_PICK,
     CATALOG,
     MAX_TITLE_LENGTH,
+    CarCallback,
     CategoryCallback,
-    CategoryProductCallback,
+    CategoryPageCallback,
     ProductCallback,
     card_keyboard,
     home_keyboard,
@@ -22,8 +23,12 @@ def make_product(name: str, manufacturer: str = "Toyota") -> Product:
     return Product(1, "OF-1", name, manufacturer, Decimal("9800"), 10)
 
 
+def one_page(products: list[Product]) -> ProductPage:
+    return ProductPage([ListedProduct(p) for p in products], number=1, pages=1)
+
+
 def button_texts(products: list[Product]) -> list[str]:
-    keyboard = products_keyboard(products)
+    keyboard = products_keyboard(one_page(products), "s", "abc")
     return [button.text for row in keyboard.inline_keyboard for button in row]
 
 
@@ -61,24 +66,25 @@ def test_home_keyboard_has_catalog_button():
 
 
 def test_products_keyboard_default_back_goes_to_start():
-    markup = products_keyboard([make_product("Фильтр")])
+    markup = products_keyboard(one_page([make_product("Фильтр")]), "s", "abc")
     assert callbacks(markup)[BACK_TO_START] == "← В начало"
-    assert markup.inline_keyboard[0][0].callback_data == ProductCallback(id=1).pack()
+    assert markup.inline_keyboard[0][0].callback_data == ProductCallback(id=1, src="s", ref="abc", page=1).pack()
 
 
-def test_products_from_category_use_category_callback_and_custom_back():
+def test_products_from_category_keep_context_and_custom_back():
     back_data = CategoryCallback(id=5).pack()
-    markup = products_keyboard([make_product("Фильтр")], "← Назад", back_data, category_id=7)
-    assert markup.inline_keyboard[0][0].callback_data == CategoryProductCallback(id=1, category_id=7).pack()
+    markup = products_keyboard(one_page([make_product("Фильтр")]), "c", "7", "← Назад", back_data)
+    assert markup.inline_keyboard[0][0].callback_data == ProductCallback(id=1, src="c", ref="7", page=1).pack()
     assert callbacks(markup)[back_data] == "← Назад"
 
 
-def test_card_keyboard_back_button_is_configurable():
-    markup = card_keyboard(has_vehicle=False, back_text="← К категории", back_data="cat:5")
-    assert callbacks(markup)["cat:5"] == "← К категории"
-    assert BACK_TO_RESULTS not in callbacks(markup)
+def test_card_keyboard_back_returns_to_category_page():
+    markup = card_keyboard(has_vehicle=False, origin=ProductCallback(id=1, src="c", ref="7", page=3))
+    assert callbacks(markup)[CategoryPageCallback(category_id=7, page=3).pack()] == "← К категории"
 
 
 def test_callback_data_fits_telegram_limit():
-    longest = CategoryProductCallback(id=999_999_999, category_id=999_999_999).pack()
-    assert len(longest.encode()) <= 64
+    biggest = 2**31 - 1
+    for cls in (ProductCallback, CarCallback):
+        longest = cls(id=biggest, src="c", ref=str(biggest), page=biggest).pack()
+        assert len(longest.encode()) <= 64

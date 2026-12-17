@@ -1,4 +1,4 @@
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,34 +37,52 @@ class CatalogRepository:
         rows = await self._session.execute(select(m.ProductCategory).where(condition).order_by(m.ProductCategory.name))
         return [Option(r.id, r.name) for r in rows.scalars()]
 
-    async def list_products(self, category_id: int, limit: int = 30) -> list[Product]:
-        """Товары категории. Лимит нужен, потому что в Telegram не больше 100 кнопок в сообщении."""
+    async def count_products(self, category_id: int) -> int:
+        stmt = select(func.count()).select_from(m.Product).where(m.Product.category_id == category_id)
+        return (await self._session.execute(stmt)).scalar_one()
+
+    async def list_products(self, category_id: int, limit: int, offset: int = 0) -> list[Product]:
+        return await self._page(m.Product.category_id == category_id, limit, offset)
+
+    async def count_search(self, query: str) -> int:
+        stmt = select(func.count()).select_from(m.Product).where(self._search_condition(query))
+        return (await self._session.execute(stmt)).scalar_one()
+
+    async def search_products(self, query: str, limit: int, offset: int = 0) -> list[Product]:
+        return await self._page(self._search_condition(query), limit, offset)
+
+    async def _page(self, condition: ColumnElement[bool], limit: int, offset: int) -> list[Product]:
+        # id в сортировке нужен, чтобы товары с одинаковыми названием и ценой не прыгали между страницами
         stmt = (
             select(m.Product)
-            .where(m.Product.category_id == category_id)
-            .order_by(m.Product.name, m.Product.price)
+            .where(condition)
+            .order_by(m.Product.name, m.Product.price, m.Product.id)
             .limit(limit)
+            .offset(offset)
         )
         rows = await self._session.execute(stmt)
         return [self._to_product(r) for r in rows.scalars()]
 
-    async def search_products(self, query: str, limit: int = 10) -> list[Product]:
+    @staticmethod
+    def _search_condition(query: str) -> ColumnElement[bool]:
         escaped = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
-        stmt = (
-            select(m.Product)
-            .where(
-                or_(
-                    m.Product.article.ilike(pattern, escape="\\"),
-                    m.Product.name.ilike(pattern, escape="\\"),
-                    m.Product.manufacturer.ilike(pattern, escape="\\"),
-                )
-            )
-            .order_by(m.Product.name, m.Product.price)
-            .limit(limit)
+        return or_(
+            m.Product.article.ilike(pattern, escape="\\"),
+            m.Product.name.ilike(pattern, escape="\\"),
+            m.Product.manufacturer.ilike(pattern, escape="\\"),
         )
-        rows = await self._session.execute(stmt)
-        return [self._to_product(r) for r in rows.scalars()]
+
+    async def model_exists(self, model_id: int) -> bool:
+        return await self._session.get(m.VehicleModel, model_id) is not None
+
+    async def get_fitments_for(self, product_ids: list[int]) -> dict[int, list[Fitment]]:
+        """Совместимость сразу для всей страницы, чтобы не делать запрос на каждый товар."""
+        stmt = select(m.ProductFitment).where(m.ProductFitment.product_id.in_(product_ids))
+        result: dict[int, list[Fitment]] = {}
+        for r in (await self._session.execute(stmt)).scalars():
+            result.setdefault(r.product_id, []).append(Fitment(r.model_id, r.year_from, r.year_to))
+        return result
 
     async def get_product(self, product_id: int) -> Product | None:
         row = await self._session.get(m.Product, product_id)

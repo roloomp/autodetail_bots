@@ -4,7 +4,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from autodetail_bots.bot.telegram.card import reopen_card
+from autodetail_bots.bot.telegram.card import render_card
+from autodetail_bots.bot.telegram.common import STALE_TEXT, answer, edit, has_message
 from autodetail_bots.bot.telegram.home import render_home
 from autodetail_bots.bot.telegram.keyboards import (
     CAR_BACK_MAKES,
@@ -12,10 +13,12 @@ from autodetail_bots.bot.telegram.keyboards import (
     CAR_BACK_YEAR,
     CAR_CANCEL,
     CAR_PICK,
-    CAR_START,
+    CarCallback,
     EngineCallback,
     MakeCallback,
     ModelCallback,
+    ProductCallback,
+    back_button,
     engines_keyboard,
     options_keyboard,
     year_keyboard,
@@ -24,83 +27,101 @@ from autodetail_bots.domain.year import MIN_YEAR, max_year, parse_year
 from autodetail_bots.infrastructure.db.repositories import CatalogRepository, UserRepository
 
 router = Router()
+router.callback_query.filter(has_message)
 
 YEAR_PROMPT = "Напиши год выпуска автомобиля, например 2015."
 LOST_TEXT = "Что-то потерялось. Напиши название или артикул, и я поищу заново."
 
-# Откуда пользователь пришёл к выбору автомобиля и куда вернуть его после выбора или отмены.
-FLOW_CARD = "card"  # из карточки товара
-FLOW_HOME = "home"  # с главного экрана
+CARD_GONE_TEXT = "Этого товара больше нет в каталоге."
 
 
 class VehicleForm(StatesGroup):
     year = State()
 
 
-async def _flow(state: FSMContext) -> str:
-    flow = (await state.get_data()).get("vehicle_flow")
-    return FLOW_CARD if flow == FLOW_CARD else FLOW_HOME
+async def _card_origin(state: FSMContext) -> ProductCallback | None:
+    """Карточка, из которой начали выбор. None, если начали с главного экрана."""
+    saved = (await state.get_data()).get("vehicle_card")
+    return ProductCallback(**saved) if saved else None
 
 
 async def _show_makes(message: Message, session: AsyncSession, state: FSMContext) -> None:
     makes = await CatalogRepository(session).list_makes()
-    back_text = "← К товару" if await _flow(state) == FLOW_CARD else "← В начало"
-    await message.edit_text(
+    back_text = "← К товару" if await _card_origin(state) else "← В начало"
+    await edit(
+        message,
         "Выбери марку автомобиля:",
-        reply_markup=options_keyboard(makes, lambda i: MakeCallback(id=i), back_text, CAR_CANCEL),
+        options_keyboard(makes, lambda i: MakeCallback(id=i), back_text, CAR_CANCEL),
     )
 
 
-async def _show_models(message: Message, session: AsyncSession, make_id: int) -> None:
+async def _show_models(message: Message, session: AsyncSession, state: FSMContext, make_id: int) -> None:
     models = await CatalogRepository(session).list_models(make_id)
-    await message.edit_text(
+    if not models:
+        await _show_makes(message, session, state)
+        return
+    await edit(
+        message,
         "Выбери модель:",
-        reply_markup=options_keyboard(models, lambda i: ModelCallback(id=i), "← К маркам", CAR_BACK_MAKES),
+        options_keyboard(models, lambda i: ModelCallback(id=i), "← К маркам", CAR_BACK_MAKES, cancel=True),
     )
 
 
 async def _ask_year(message: Message, state: FSMContext) -> None:
     await state.set_state(VehicleForm.year)
-    await message.edit_text(YEAR_PROMPT, reply_markup=year_keyboard())
-
-
-async def _show_card(message: Message, session: AsyncSession, state: FSMContext, user_id: int) -> None:
-    rendered = await reopen_card(session, state, user_id)
-    if rendered is None:
-        await message.edit_text(LOST_TEXT)
-        return
-    text, markup = rendered
-    await message.edit_text(text, reply_markup=markup)
+    await edit(message, YEAR_PROMPT, year_keyboard())
 
 
 async def _finish(message: Message, session: AsyncSession, state: FSMContext, user_id: int) -> None:
     """Вернуть пользователя туда, откуда он пришёл: к карточке товара или на главный экран."""
-    if await _flow(state) == FLOW_CARD:
-        await _show_card(message, session, state, user_id)
+    origin = await _card_origin(state)
+    await state.set_state(None)
+    await state.update_data(vehicle_card=None, make_id=None, model_id=None, year=None)
+    if origin is None:
+        await edit(message, *await render_home(session, user_id))
         return
-    text, markup = await render_home(session, user_id)
-    await message.edit_text(text, reply_markup=markup)
+    rendered = await render_card(session, user_id, origin)
+    if rendered is None:
+        back_text, back_data = back_button(origin)
+        await edit(message, CARD_GONE_TEXT, options_keyboard([], lambda i: MakeCallback(id=i), back_text, back_data))
+        return
+    await edit(message, *rendered)
 
 
-@router.callback_query(F.data.in_({CAR_START, CAR_PICK}))
-async def start_choosing(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
-    await callback.answer()
-    await state.update_data(vehicle_flow=FLOW_CARD if callback.data == CAR_START else FLOW_HOME)
+@router.callback_query(CarCallback.filter())
+async def start_from_card(
+    callback: CallbackQuery,
+    callback_data: CarCallback,
+    session: AsyncSession,
+    state: FSMContext,
+) -> None:
+    await answer(callback)
+    await state.set_state(None)
+    await state.update_data(vehicle_card=callback_data.model_dump())
+    if isinstance(callback.message, Message):
+        await _show_makes(callback.message, session, state)
+
+
+@router.callback_query(F.data == CAR_PICK)
+async def start_from_home(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
+    await answer(callback)
+    await state.set_state(None)
+    await state.update_data(vehicle_card=None)
     if isinstance(callback.message, Message):
         await _show_makes(callback.message, session, state)
 
 
 @router.callback_query(F.data == CAR_BACK_MAKES)
 async def back_to_makes(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
-    await callback.answer()
+    await answer(callback)
+    await state.set_state(None)
     if isinstance(callback.message, Message):
         await _show_makes(callback.message, session, state)
 
 
 @router.callback_query(F.data == CAR_CANCEL)
 async def cancel_choosing(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
-    await callback.answer()
-    await state.set_state(None)
+    await answer(callback)
     if isinstance(callback.message, Message):
         await _finish(callback.message, session, state, callback.from_user.id)
 
@@ -112,28 +133,37 @@ async def make_chosen(
     session: AsyncSession,
     state: FSMContext,
 ) -> None:
-    await callback.answer()
+    await answer(callback)
+    await state.set_state(None)
     await state.update_data(make_id=callback_data.id)
     if isinstance(callback.message, Message):
-        await _show_models(callback.message, session, callback_data.id)
+        await _show_models(callback.message, session, state, callback_data.id)
 
 
 @router.callback_query(F.data == CAR_BACK_MODELS)
 async def back_to_models(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
-    await callback.answer()
+    await answer(callback)
     await state.set_state(None)
     if not isinstance(callback.message, Message):
         return
     make_id = (await state.get_data()).get("make_id")
     if make_id:
-        await _show_models(callback.message, session, make_id)
+        await _show_models(callback.message, session, state, make_id)
     else:
         await _show_makes(callback.message, session, state)
 
 
 @router.callback_query(ModelCallback.filter())
-async def model_chosen(callback: CallbackQuery, callback_data: ModelCallback, state: FSMContext) -> None:
-    await callback.answer()
+async def model_chosen(
+    callback: CallbackQuery,
+    callback_data: ModelCallback,
+    session: AsyncSession,
+    state: FSMContext,
+) -> None:
+    if not await CatalogRepository(session).model_exists(callback_data.id):
+        await answer(callback, STALE_TEXT, alert=True)
+        return
+    await answer(callback)
     await state.update_data(model_id=callback_data.id)
     if isinstance(callback.message, Message):
         await _ask_year(callback.message, state)
@@ -141,16 +171,22 @@ async def model_chosen(callback: CallbackQuery, callback_data: ModelCallback, st
 
 @router.callback_query(F.data == CAR_BACK_YEAR)
 async def back_to_year(callback: CallbackQuery, state: FSMContext) -> None:
-    await callback.answer()
+    if (await state.get_data()).get("model_id") is None:
+        await answer(callback, STALE_TEXT, alert=True)
+        return
+    await answer(callback)
     if isinstance(callback.message, Message):
         await _ask_year(callback.message, state)
 
 
-@router.message(VehicleForm.year, F.text)
+@router.message(VehicleForm.year, F.text, ~F.text.startswith("/"))
 async def year_entered(message: Message, session: AsyncSession, state: FSMContext) -> None:
     year = parse_year(message.text or "")
     if year is None:
-        await message.answer(f"Нужен год из четырёх цифр, от {MIN_YEAR} до {max_year()}. Попробуй ещё раз.")
+        await message.answer(
+            f"Нужен год из четырёх цифр, от {MIN_YEAR} до {max_year()}. Попробуй ещё раз.",
+            reply_markup=year_keyboard(),
+        )
         return
 
     await state.set_state(None)
@@ -171,15 +207,21 @@ async def engine_chosen(
     session: AsyncSession,
     state: FSMContext,
 ) -> None:
-    await callback.answer()
-    if not isinstance(callback.message, Message):
-        return
-
     data = await state.get_data()
     model_id, year = data.get("model_id"), data.get("year")
     if model_id is None or year is None:
-        await callback.message.edit_text(LOST_TEXT)
+        await answer(callback, STALE_TEXT, alert=True)
         return
+    engine_id = callback_data.id or None
+    # кнопка из старого сообщения может нести двигатель другой модели
+    if engine_id is not None:
+        engines = await CatalogRepository(session).list_engines(model_id)
+        if engine_id not in {engine.id for engine in engines}:
+            await answer(callback, STALE_TEXT, alert=True)
+            return
 
-    await UserRepository(session).save_vehicle(callback.from_user.id, model_id, year, callback_data.id or None)
+    await answer(callback)
+    if not isinstance(callback.message, Message):
+        return
+    await UserRepository(session).save_vehicle(callback.from_user.id, model_id, year, engine_id)
     await _finish(callback.message, session, state, callback.from_user.id)
