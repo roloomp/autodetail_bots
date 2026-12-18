@@ -18,6 +18,7 @@ from autodetail_bots.bot.telegram.keyboards import (
     SEARCH_START,
     ProductCallback,
     SearchPageCallback,
+    not_found_keyboard,
     products_keyboard,
     to_start_keyboard,
 )
@@ -28,7 +29,7 @@ router.callback_query.filter(has_message)
 router.callback_query.middleware(LeaveFormMiddleware())
 
 SEARCH_PROMPT = "Напиши название запчасти или артикул."
-NOT_FOUND_TEXT = "Ничего не нашлось. Попробуй другое название или артикул."
+NOT_FOUND_TEXT = "Ничего не нашлось. Проверь написание, попробуй часть названия или артикула, или открой каталог."
 RESULTS_EXPIRED_TEXT = "Результаты устарели. Напиши название или артикул, и я поищу заново."
 NO_PRODUCT_TEXT = "Товар не найден"
 NO_PAGE_TEXT = "Такой страницы больше нет, показываю ближайшую."
@@ -76,7 +77,7 @@ async def quick_search(message: Message, session: AsyncSession, state: FSMContex
     ref = await _remember_query(state, query) if query else ""
     results = await _results(session, user_id, query, ref, 1) if query else None
     if results is None:
-        await message.answer(NOT_FOUND_TEXT, reply_markup=to_start_keyboard())
+        await message.answer(NOT_FOUND_TEXT, reply_markup=not_found_keyboard())
         return
     text, markup, _ = results
     await message.answer(text, reply_markup=markup)

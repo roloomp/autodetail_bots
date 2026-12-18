@@ -5,10 +5,12 @@ from aiogram.types import InlineKeyboardMarkup
 from autodetail_bots.application.product_list import ListedProduct, ProductPage
 from autodetail_bots.bot.telegram.keyboards import (
     BACK_TO_START,
+    BUTTON_WIDTH,
+    CAR_CLEAR,
     CAR_PICK,
     CATALOG,
-    MAX_TITLE_LENGTH,
     CarCallback,
+    CarClearCallback,
     CategoryCallback,
     CategoryPageCallback,
     ProductCallback,
@@ -42,7 +44,12 @@ def test_long_title_is_shortened_but_price_stays():
     text = button_texts([make_product(long_name, "Очень длинное название производителя")])[0]
     assert "…" in text
     assert text.endswith("9\u00a0800\u00a0₽")
-    assert len(text) <= MAX_TITLE_LENGTH + len(" · 9 800 ₽")
+    assert len(text) <= BUTTON_WIDTH
+
+
+def test_every_product_is_a_separate_button():
+    keyboard = products_keyboard(one_page([make_product("Фильтр")] * 3), "s", "abc")
+    assert [len(row) for row in keyboard.inline_keyboard] == [1, 1, 1, 1]
 
 
 def test_back_to_start_button_is_last():
@@ -58,7 +65,7 @@ def test_home_keyboard_offers_to_pick_vehicle():
 
 
 def test_home_keyboard_offers_to_change_vehicle():
-    assert callbacks(home_keyboard(has_vehicle=True))[CAR_PICK] == "🚗 Сменить автомобиль"
+    assert callbacks(home_keyboard(has_vehicle=True))[CAR_PICK] == "🚗 Сменить авто"
 
 
 def test_home_keyboard_has_catalog_button():
@@ -85,6 +92,19 @@ def test_card_keyboard_back_returns_to_category_page():
 
 def test_callback_data_fits_telegram_limit():
     biggest = 2**31 - 1
-    for cls in (ProductCallback, CarCallback):
+    for cls in (ProductCallback, CarCallback, CarClearCallback):
         longest = cls(id=biggest, src="c", ref=str(biggest), page=biggest).pack()
         assert len(longest.encode()) <= 64
+
+
+def test_home_keyboard_offers_to_clear_vehicle_only_when_chosen():
+    assert callbacks(home_keyboard(has_vehicle=True))[CAR_CLEAR] == "✖️ Убрать авто"
+    assert CAR_CLEAR not in callbacks(home_keyboard(has_vehicle=False))
+
+
+def test_card_keyboard_offers_to_clear_vehicle_only_when_chosen():
+    origin = ProductCallback(id=1, src="s", ref="abc", page=1)
+    with_car = callbacks(card_keyboard(has_vehicle=True, origin=origin))
+    assert with_car[CarClearCallback(**origin.model_dump()).pack()] == "✖️ Убрать авто"
+    without_car = callbacks(card_keyboard(has_vehicle=False, origin=origin))
+    assert CarClearCallback(**origin.model_dump()).pack() not in without_car

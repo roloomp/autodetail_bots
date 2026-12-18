@@ -16,16 +16,17 @@ CATALOG = "catalog"  # корень каталога
 SEARCH_START = "search_start"
 NOOP = "noop"  # номер страницы: кнопка ничего не делает
 CAR_PICK = "car_pick"  # выбор автомобиля с главного экрана
+CAR_CLEAR = "car_clear"  # убрать автомобиль с главного экрана
 CAR_CANCEL = "car_cancel"
 CAR_BACK_MAKES = "car_back_makes"
 CAR_BACK_MODELS = "car_back_models"
 CAR_BACK_YEAR = "car_back_year"
 
 
-MAX_TITLE_LENGTH = 40
+BUTTON_WIDTH = 42  # столько символов помещается в кнопку на телефоне без обрезки
 
 
-def _short(text: str, limit: int = MAX_TITLE_LENGTH) -> str:
+def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
@@ -66,6 +67,15 @@ class CarCallback(CallbackData, prefix="car"):
     page: int = Field(ge=0, le=MAX_ID)
 
 
+class CarClearCallback(CallbackData, prefix="ccl"):
+    """Убрать автомобиль, не выходя из карточки: поля те же, чтобы остаться в ней."""
+
+    id: int = Field(ge=0, le=MAX_ID)
+    src: Literal["s", "c"]
+    ref: str
+    page: int = Field(ge=0, le=MAX_ID)
+
+
 class MakeCallback(CallbackData, prefix="make"):
     id: int = Field(ge=0, le=MAX_ID)
 
@@ -92,17 +102,21 @@ def products_keyboard(
     back_text: str = "← В начало",
     back_data: str = BACK_TO_START,
 ) -> InlineKeyboardMarkup:
-    """Страница товаров кнопками, под ней листание и «назад»."""
+    """Каждый товар отдельной кнопкой: под ними листание и «назад».
+
+    Название сокращается так, чтобы цена в конце кнопки не обрезалась.
+    """
     builder = InlineKeyboardBuilder()
     for item in page.items:
         product = item.product
         price = format_price(product.price)
         if product.price_is_from:
             price = f"от {price}"
-        title = _short(" · ".join(part for part in (product.name, product.manufacturer) if part))
         icon = f"{STATUS_ICONS[item.compatibility]} " if item.compatibility else ""
+        title = " · ".join(part for part in (product.name, product.manufacturer) if part)
+        room = max(BUTTON_WIDTH - len(icon) - len(price) - 3, 10)
         builder.button(
-            text=f"{icon}{title} · {price}",
+            text=f"{icon}{_short(title, room)} · {price}",
             callback_data=ProductCallback(id=product.id, src=src, ref=ref, page=page.number),
         )
     builder.adjust(1)
@@ -119,7 +133,7 @@ def products_keyboard(
             row.append(InlineKeyboardButton(text="‹ Назад", callback_data=to_page(page.number - 1)))
         row.append(InlineKeyboardButton(text=f"{page.number}/{page.pages}", callback_data=NOOP))
         if page.number < page.pages:
-            row.append(InlineKeyboardButton(text="Вперёд ›", callback_data=to_page(page.number + 1)))
+            row.append(InlineKeyboardButton(text="Далее ›", callback_data=to_page(page.number + 1)))
         builder.row(*row)
 
     builder.row(InlineKeyboardButton(text=back_text, callback_data=back_data))
@@ -128,11 +142,15 @@ def products_keyboard(
 
 def home_keyboard(has_vehicle: bool) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="🔍 Поиск запчастей", callback_data=SEARCH_START)
+    builder.button(text="🔍 Поиск", callback_data=SEARCH_START)
     builder.button(text="📂 Каталог", callback_data=CATALOG)
-    text = "🚗 Сменить автомобиль" if has_vehicle else "🚗 Подобрать по автомобилю"
-    builder.button(text=text, callback_data=CAR_PICK)
-    builder.adjust(1)
+    if has_vehicle:
+        builder.button(text="🚗 Сменить авто", callback_data=CAR_PICK)
+        builder.button(text="✖️ Убрать авто", callback_data=CAR_CLEAR)
+        builder.adjust(2, 2)
+    else:
+        builder.button(text="🚗 Подобрать по автомобилю", callback_data=CAR_PICK)
+        builder.adjust(2, 1)
     return builder.as_markup()
 
 
@@ -140,14 +158,25 @@ def to_start_keyboard(text: str = "← В начало") -> InlineKeyboardMarkup
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=text, callback_data=BACK_TO_START)]])
 
 
+def not_found_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="📂 Каталог", callback_data=CATALOG)
+    builder.button(text="← В начало", callback_data=BACK_TO_START)
+    builder.adjust(1)
+    return builder.as_markup()
+
+
 def card_keyboard(has_vehicle: bool, origin: ProductCallback) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    text = "🚗 Сменить автомобиль" if has_vehicle else "🚗 Проверить совместимость"
-    builder.button(text=text, callback_data=CarCallback(**origin.model_dump()))
+    if has_vehicle:
+        builder.button(text="🚗 Сменить авто", callback_data=CarCallback(**origin.model_dump()))
+        builder.button(text="✖️ Убрать авто", callback_data=CarClearCallback(**origin.model_dump()))
+    else:
+        builder.button(text="🚗 Проверить совместимость", callback_data=CarCallback(**origin.model_dump()))
     back_text, back_data = back_button(origin)
     builder.button(text=back_text, callback_data=back_data)
-    builder.button(text="🏠 Главное меню", callback_data=BACK_TO_START)
-    builder.adjust(1)
+    builder.button(text="🏠 Меню", callback_data=BACK_TO_START)
+    builder.adjust(*(2, 2) if has_vehicle else (1, 2))
     return builder.as_markup()
 
 

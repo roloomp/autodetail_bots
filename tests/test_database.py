@@ -21,8 +21,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from autodetail_bots.infrastructure.db import models as m
-from autodetail_bots.infrastructure.db.repositories import CatalogRepository
-from autodetail_bots.infrastructure.db.seed import PRODUCTS, seed
+from autodetail_bots.infrastructure.db.repositories import CatalogRepository, UserRepository
+from autodetail_bots.infrastructure.db.seed import PRODUCTS, reset, seed
+from autodetail_bots.infrastructure.db.seed_data import STORES
 from autodetail_bots.infrastructure.db.session import create_engine, create_session_factory
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -210,20 +211,89 @@ def test_constraints(url, duplicate):
         sql(url, duplicate)
 
 
-def test_seed_on_new_schema(url):
-    migrate(url, "upgrade", "head")
+def run(url: str, action) -> None:
+    """Выполняет action(session) в одной сессии на базе url."""
 
-    async def run_seed() -> None:
+    async def go() -> None:
         engine = create_engine(url)
         try:
             async with create_session_factory(engine)() as session:
-                await seed(session)
+                await action(session)
         finally:
             await engine.dispose()
 
-    asyncio.run(run_seed())
+    asyncio.run(go())
 
-    assert sql(url, "SELECT count(*) FROM product_prices") == [(len(PRODUCTS),)]
+
+async def category_id(session, name: str) -> int:
+    stmt = text("SELECT id FROM product_categories WHERE name = :name")
+    return (await session.execute(stmt, {"name": name})).scalar_one()
+
+
+def test_seed_fills_the_database_and_the_bot_can_read_it(url):
+    migrate(url, "upgrade", "head")
+    run(url, seed)
+
+    assert sql(url, "SELECT count(*) FROM products") == [(len(PRODUCTS),)]
+    assert sql(url, "SELECT count(*) FROM product_prices WHERE characteristic_id IS NULL") == [
+        (sum(1 for p in PRODUCTS if p.price is not None),)
+    ]
+
+    async def check(session) -> None:
+        repository = CatalogRepository(session)
+        oil = (
+            await session.execute(text("SELECT id FROM product_categories WHERE name = 'Масляные фильтры'"))
+        ).scalar_one()
+        assert await repository.count_products(oil) == 18
+        listed = await repository.list_products(oil, limit=8, offset=16)
+        assert len(listed) == 2
+
+        # скрытый товар и пустая категория
+        springs = await category_id(session, "Пружины")
+        assert await repository.count_products(springs) == 0
+        assert await repository.count_search("снята с продажи") == 0
+
+        # цена по запросу и «от» у вариантов
+        [no_price] = await repository.search_products("NP-9001", limit=5)
+        assert no_price.price is None
+        [variants] = await repository.search_products("SH-5101", limit=5)
+        assert (variants.price, variants.price_is_from) == (Decimal(6100), True)
+
+        # служебный склад не показывается
+        stock = await repository.get_stock(no_price.id)
+        assert len(stock) == len(STORES) - 1
+        assert "Склад брака" not in [s.store_name for s in stock]
+
+        # отрицательный остаток не виден покупателю, резерв уменьшает доступное
+        [edge] = await repository.search_products("BF-9003", limit=5)
+        assert [s.quantity for s in await repository.get_stock(edge.id)][:3] == [0, 2, 3]
+
+        [nothing] = await repository.search_products("OL-9004", limit=5)
+        assert {s.quantity for s in await repository.get_stock(nothing.id)} == {0}
+
+    run(url, check)
+
+
+def test_seed_is_skipped_when_data_exists_and_reset_reloads_it(url, capsys):
+    migrate(url, "upgrade", "head")
+    run(url, seed)
+    sql(
+        url,
+        "INSERT INTO users (telegram_id, model_id, year) SELECT 1, id, 2018 FROM vehicle_models ORDER BY id LIMIT 1",
+    )
+    sql(
+        url,
+        "INSERT INTO products (article, name, manufacturer, category_id) "
+        "SELECT 'X-1', 'Лишний', 'Z', id FROM product_categories LIMIT 1",
+    )
+    run(url, seed)  # повторный запуск ничего не добавляет
+    assert sql(url, "SELECT count(*) FROM products") == [(len(PRODUCTS) + 1,)]
+
+    run(url, reset)
+    assert sql(url, "SELECT count(*) FROM products") == [(0,)]
+    assert sql(url, "SELECT model_id, year FROM users") == [(None, None)]  # пользователь остался, автомобиль убран
+    run(url, seed)
+    assert sql(url, "SELECT count(*) FROM products") == [(len(PRODUCTS),)]
 
 
 def test_irregular_external_data_is_shown_safely(url):
@@ -297,3 +367,34 @@ def test_downgrade_keeps_irregular_data(url, new_data):
 
     assert alembic(url, "downgrade", OLD_HEAD).returncode != 0
     assert sql(url, "SELECT version_num FROM alembic_version") == [("e5c8a1d6f3b4",)]
+
+
+def test_user_vehicle_can_be_saved_and_cleared(url):
+    migrate(url, "upgrade", "head")
+    sql(
+        url,
+        "INSERT INTO vehicle_makes (id, name) VALUES (1, 'Toyota')",
+        "INSERT INTO vehicle_models (id, make_id, name) VALUES (5, 1, 'Camry')",
+    )
+
+    async def scenario() -> None:
+        engine = create_engine(url)
+        try:
+            async with create_session_factory(engine)() as session:
+                catalog, users = CatalogRepository(session), UserRepository(session)
+                assert await catalog.get_model_label(5) == "Toyota Camry"
+                assert await catalog.get_model_label(404) is None
+
+                await users.clear_vehicle(1)  # пользователя ещё нет: ничего не происходит
+                await users.save_vehicle(1, 5, 2018, None)
+                saved = await users.get_vehicle(1)
+                assert saved is not None and saved.label == "Toyota Camry, 2018"
+
+                await users.clear_vehicle(1)
+                assert await users.get_vehicle(1) is None
+                await users.save_vehicle(1, 5, 2020, None)  # после очистки выбрать заново можно
+                assert (await users.get_vehicle(1)) is not None
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())

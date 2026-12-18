@@ -30,6 +30,8 @@ class ProductPage:
     items: list[ListedProduct]
     number: int
     pages: int
+    total: int = 0
+    vehicle_label: str | None = None  # автомобиль, для которого посчитаны статусы
 
     @property
     def has_statuses(self) -> bool:
@@ -41,12 +43,16 @@ async def _with_compatibility(
     users: UserSource,
     telegram_id: int,
     products: list[Product],
-) -> list[ListedProduct]:
+) -> tuple[list[ListedProduct], str | None]:
+    """Товары со статусами совместимости и подписью автомобиля. Без автомобиля статусов нет."""
     saved = await users.get_vehicle(telegram_id)
     if saved is None:
-        return [ListedProduct(p) for p in products]
+        return [ListedProduct(p) for p in products], None
     fitments = await source.get_fitments_for([p.id for p in products])
-    return [ListedProduct(p, check_compatibility(fitments.get(p.id, []), saved.model_id, saved.year)) for p in products]
+    items = [
+        ListedProduct(p, check_compatibility(fitments.get(p.id, []), saved.model_id, saved.year)) for p in products
+    ]
+    return items, saved.label
 
 
 async def search_page(
@@ -63,7 +69,8 @@ async def search_page(
     pages = page_count(total)
     number = clamp_page(page, pages)
     products = await source.search_products(query, PAGE_SIZE, (number - 1) * PAGE_SIZE)
-    return ProductPage(await _with_compatibility(source, users, telegram_id, products), number, pages)
+    items, label = await _with_compatibility(source, users, telegram_id, products)
+    return ProductPage(items, number, pages, total, label)
 
 
 async def category_page(
@@ -80,4 +87,5 @@ async def category_page(
     pages = page_count(total)
     number = clamp_page(page, pages)
     products = await source.list_products(category_id, PAGE_SIZE, (number - 1) * PAGE_SIZE)
-    return ProductPage(await _with_compatibility(source, users, telegram_id, products), number, pages)
+    items, label = await _with_compatibility(source, users, telegram_id, products)
+    return ProductPage(items, number, pages, total, label)

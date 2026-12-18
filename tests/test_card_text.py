@@ -30,7 +30,7 @@ def test_price_with_kopecks():
 def test_card_without_price():
     card = make_card()
     card = replace(card, product=replace(card.product, price=None))
-    assert "Цена: уточняйте" in format_card(card)
+    assert "Цена: <b>уточняйте</b>" in format_card(card)
 
 
 def test_card_skips_empty_fields():
@@ -43,8 +43,9 @@ def test_card_skips_empty_fields():
     text = format_card(card)
     assert "Артикул" not in text
     assert "Производитель" not in text
-    assert f"Цена: от 650{NBSP}₽" in text
-    assert "• Склад: нет в наличии" in text
+    assert f"Цена: <b>от 650{NBSP}₽</b>" in text
+    assert "⚪ Склад — нет в наличии" in text
+    assert "<i>" not in text
 
 
 def test_card_fits_telegram_limit():
@@ -64,7 +65,8 @@ def test_card_has_main_fields():
     assert "<b>Масляный фильтр</b>" in text
     assert "<code>OF-1001</code>" in text
     assert "Совместимость: Есть ✅" in text
-    assert "Якутск, ул. Тестовая, 1: 12 шт." in text
+    assert "🟢 Автодеталь — Центр — 12 шт." in text
+    assert "<i>Якутск, ул. Тестовая, 1</i>" in text
 
 
 def test_card_escapes_html():
@@ -74,8 +76,20 @@ def test_card_escapes_html():
 
 def test_card_shows_vehicle():
     text = format_card(make_card(vehicle_label="Toyota Camry, 2018"))
-    assert "Автомобиль: Toyota Camry, 2018" in text
+    assert "🚗 Toyota Camry, 2018" in text
 
 
-def test_card_without_vehicle_has_no_vehicle_line():
-    assert "Автомобиль:" not in format_card(make_card())
+def test_card_without_vehicle_says_so():
+    assert "🚗 Автомобиль не выбран" in format_card(make_card())
+
+
+def test_card_lists_stores_with_stock_first():
+    card = make_card()
+    stock = [StoreStock("Пустой", "", "", 0), StoreStock("Полный", "", "", 3)]
+    text = format_card(replace(card, stock=stock))
+    assert text.index("Полный") < text.index("Пустой")
+
+
+def test_card_when_nothing_in_stock():
+    card = make_card(quantity=0)
+    assert "Сейчас нет в наличии ни в одном магазине." in format_card(card)

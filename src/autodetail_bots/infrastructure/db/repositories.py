@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, case, func, or_, select
+from sqlalchemy import ColumnElement, ScalarSelect, Select, and_, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -140,8 +140,15 @@ class CatalogRepository:
             m.Product.full_name.ilike(pattern, escape="\\"),
         )
 
-    async def model_exists(self, model_id: int) -> bool:
-        return await self._session.get(m.VehicleModel, model_id) is not None
+    async def get_model_label(self, model_id: int) -> str | None:
+        """«Марка Модель» или None, если такой модели нет."""
+        stmt = (
+            select(m.VehicleMake.name, m.VehicleModel.name)
+            .join(m.VehicleMake, m.VehicleMake.id == m.VehicleModel.make_id)
+            .where(m.VehicleModel.id == model_id)
+        )
+        row = (await self._session.execute(stmt)).first()
+        return f"{row[0]} {row[1]}" if row else None
 
     async def get_fitments_for(self, product_ids: list[int]) -> dict[int, list[Fitment]]:
         """Совместимость сразу для всей страницы, чтобы не делать запрос на каждый товар."""
@@ -217,4 +224,9 @@ class UserRepository:
             .values(telegram_id=telegram_id, **values)
             .on_conflict_do_update(index_elements=[m.User.telegram_id], set_=values)
         )
+        await self._session.execute(stmt)
+
+    async def clear_vehicle(self, telegram_id: int) -> None:
+        """Забывает автомобиль пользователя: дальше бот работает без привязки к нему."""
+        stmt = update(m.User).where(m.User.telegram_id == telegram_id).values(model_id=None, year=None, engine_id=None)
         await self._session.execute(stmt)

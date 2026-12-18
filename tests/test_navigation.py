@@ -30,44 +30,44 @@ def open_category(chat: Chatting) -> None:
 
 def test_main_menu(chat):
     chat.send("/start")
-    assert list(chat.buttons()) == ["🔍 Поиск запчастей", "📂 Каталог", "🚗 Подобрать по автомобилю"]
+    assert list(chat.buttons()) == ["🔍 Поиск", "📂 Каталог", "🚗 Подобрать по автомобилю"]
 
 
 def test_search_pages_first_middle_last(chat):
     chat.send("фильтр")
     assert len(chat.product_buttons()) == 8
-    assert "Страница 1 из 3" in chat.text
+    assert "страница 1 из 3" in chat.text
     assert "‹ Назад" not in chat.buttons()
 
-    chat.press("Вперёд")
+    chat.press("Далее")
     assert "Фильтр 009" in chat.product_buttons()[0]
-    assert {"‹ Назад", "2/3", "Вперёд ›"} <= set(chat.buttons())
+    assert {"‹ Назад", "2/3", "Далее ›"} <= set(chat.buttons())
 
-    chat.press("Вперёд")
+    chat.press("Далее")
     assert len(chat.product_buttons()) == 4
-    assert "Вперёд ›" not in chat.buttons()
+    assert "Далее ›" not in chat.buttons()
 
 
 def test_page_out_of_range_is_clamped(chat):
     chat.send("фильтр")
-    ref = chat.data_of("Вперёд").split(":")[1]
+    ref = chat.data_of("Далее").split(":")[1]
     chat.press_data(f"sp:{ref}:99")
-    assert "Страница 3 из 3" in chat.text
+    assert "страница 3 из 3" in chat.text
     assert chat.alert is not None
 
 
 def test_old_results_keep_their_own_query(chat):
     chat.send("фильтр")
-    old_next = chat.data_of("Вперёд")
+    old_next = chat.data_of("Далее")
     chat.send("фильтр 01")
     chat.press_data(old_next)
     assert "«фильтр»" in chat.text
-    assert "Страница 2 из 3" in chat.text
+    assert "страница 2 из 3" in chat.text
 
 
 def test_back_from_card_returns_to_search_page(chat):
     chat.send("фильтр")
-    chat.press("Вперёд")
+    chat.press("Далее")
     page = chat.buttons()
     chat.press("Фильтр 010")
     chat.press("К результатам")
@@ -76,7 +76,7 @@ def test_back_from_card_returns_to_search_page(chat):
 
 def test_back_from_card_returns_to_category_page(chat):
     open_category(chat)
-    chat.press("Вперёд")
+    chat.press("Далее")
     page = chat.buttons()
     chat.press("Фильтр 010")
     chat.press("К категории")
@@ -88,7 +88,7 @@ def test_old_card_keeps_its_own_context_after_choosing_vehicle(chat):
     chat.press("Фильтр 001")
     old_card_car = chat.data_of("Проверить совместимость")
     open_category(chat)
-    chat.press("Вперёд")
+    chat.press("Далее")
     chat.press("Фильтр 010")
 
     chat.press_data(old_card_car)
@@ -135,7 +135,7 @@ def test_statuses_in_lists(chat, data, from_catalog):
 def test_empty_search(chat):
     chat.send("нет такого")
     assert chat.text == NOT_FOUND_TEXT
-    assert list(chat.buttons()) == ["← В начало"]
+    assert list(chat.buttons()) == ["📂 Каталог", "← В начало"]
 
 
 def test_empty_category(chat, data):
@@ -188,7 +188,7 @@ def test_leaving_year_step_restores_search(chat, leave):
     chat.press("Подобрать")
     chat.press("Toyota")
     chat.press("Camry")
-    assert chat.text == YEAR_PROMPT
+    assert YEAR_PROMPT in chat.text
     chat.press_data(leave)
     chat.send("фильтр")
     assert "Нашлось" in chat.text
@@ -208,3 +208,94 @@ def test_double_click_is_not_an_error(chat):
     chat.telegram.edit_error = "Bad Request: message is not modified"
     chat.press("Каталог")
     assert chat.alert is None
+
+
+def test_each_product_is_its_own_button_with_price(chat):
+    chat.send("фильтр 001")
+    assert chat.product_buttons() == ["Фильтр 001 · Toyota · 100\u00a0₽"]
+
+
+def test_next_button_appears_when_there_are_many_products(chat):
+    chat.send("фильтр")
+    assert len(chat.product_buttons()) == 8
+    assert "Далее ›" in chat.buttons()
+    chat.press("Далее")
+    chat.press("Далее")
+    assert "Далее ›" not in chat.buttons()
+    assert "‹ Назад" in chat.buttons()
+
+
+def test_list_shows_vehicle_for_statuses(chat, data):
+    data.vehicle = CAMRY
+    chat.send("фильтр")
+    assert "🚗 Toyota Camry, 2015" in chat.text
+
+
+def test_vehicle_steps_show_progress_and_model(chat):
+    chat.send("/start")
+    chat.press("Подобрать")
+    assert "шаг 1 из 4" in chat.text
+    chat.press("Toyota")
+    assert "шаг 2 из 4" in chat.text
+    chat.press("Camry")
+    assert "шаг 3 из 4" in chat.text
+    assert "Toyota Camry" in chat.text
+    chat.send("2015")
+    assert "шаг 4 из 4" in chat.text
+    assert "Toyota Camry, 2015" in chat.text
+
+
+def test_saving_vehicle_confirms(chat):
+    chat.send("/start")
+    chat.press("Подобрать")
+    chat.press("Toyota")
+    chat.press("Camry")
+    chat.send("2015")
+    chat.press("2.5")
+    assert chat.alert == "Автомобиль сохранён ✅"
+    assert "Toyota Camry, 2015" in chat.text
+
+
+def test_clear_vehicle_from_home(chat, data):
+    data.vehicle = CAMRY
+    chat.send("/start")
+    assert {"🚗 Сменить авто", "✖️ Убрать авто"} <= set(chat.buttons())
+    chat.press("Убрать авто")
+    assert data.vehicle is None
+    assert "Автомобиль не выбран" in chat.text
+    assert "🚗 Подобрать по автомобилю" in chat.buttons()
+    assert "✖️ Убрать авто" not in chat.buttons()
+
+
+def test_clear_vehicle_from_card_stays_on_card(chat, data):
+    data.vehicle = CAMRY
+    open_category(chat)
+    chat.press("Фильтр 001")
+    assert "🚗 Toyota Camry, 2015" in chat.text
+    chat.press("Убрать авто")
+    assert data.vehicle is None
+    assert "Фильтр 001" in chat.text
+    assert "Автомобиль не выбран" in chat.text
+    assert "Совместимость: Неизвестно" in chat.text
+    assert "К категории" in " ".join(chat.buttons())
+
+
+def test_lists_have_no_statuses_after_clearing_vehicle(chat, data):
+    data.vehicle = CAMRY
+    chat.send("/start")
+    chat.press("Убрать авто")
+    chat.send("фильтр")
+    assert "Совместим" not in chat.text
+    assert "🚗" not in chat.text
+
+
+def test_clear_vehicle_during_year_step_restores_search(chat, data):
+    data.vehicle = CAMRY
+    chat.send("/start")
+    chat.press("Сменить авто")
+    chat.press("Toyota")
+    chat.press("Camry")
+    chat.press_data("car_cancel")
+    chat.press("Убрать авто")
+    chat.send("фильтр")
+    assert "Нашлось" in chat.text

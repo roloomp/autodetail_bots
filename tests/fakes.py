@@ -80,8 +80,8 @@ class FakeCatalog:
     async def list_models(self, make_id: int) -> list[Option]:
         return [Option(5, "Camry")] if make_id == 1 else []
 
-    async def model_exists(self, model_id: int) -> bool:
-        return model_id == 5
+    async def get_model_label(self, model_id: int) -> str | None:
+        return "Toyota Camry" if model_id == 5 else None
 
     async def list_engines(self, model_id: int) -> list[Option]:
         return [Option(7, "2.5")]
@@ -96,6 +96,9 @@ class FakeUsers:
 
     async def save_vehicle(self, telegram_id: int, model_id: int, year: int, engine_id: int | None) -> None:
         self.data.vehicle = SavedVehicle(model_id, year, engine_id, f"Toyota Camry, {year}")
+
+    async def clear_vehicle(self, telegram_id: int) -> None:
+        self.data.vehicle = None
 
 
 class FakeDbSession:
