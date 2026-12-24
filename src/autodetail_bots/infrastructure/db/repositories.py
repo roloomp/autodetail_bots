@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from autodetail_bots.domain.compatibility import Fitment
-from autodetail_bots.domain.entities import Category, Option, Product, SavedVehicle, StoreStock
+from autodetail_bots.domain.entities import Category, Option, Product, SavedVehicle, StoreContact, StoreStock
 from autodetail_bots.domain.stock import sellable_quantity
 from autodetail_bots.infrastructure.db import models as m
 
@@ -167,6 +167,23 @@ class CatalogRepository:
         stmt = select(m.ProductFitment).where(m.ProductFitment.product_id == product_id)
         rows = await self._session.execute(stmt)
         return [Fitment(r.model_id, r.year_from, r.year_to) for r in rows.scalars()]
+
+    async def list_store_contacts(self) -> list[StoreContact]:
+        """Работающие магазины, у которых заполнен телефон."""
+        stmt = (
+            select(
+                func.coalesce(_filled(m.Store.name), "Магазин"),
+                func.coalesce(_filled(m.Store.address), ""),
+                func.coalesce(_filled(m.Store.city), ""),
+                _filled(m.Store.phone),
+            )
+            .where(m.Store.is_active.is_(True), _filled(m.Store.phone).is_not(None))
+            .order_by(m.Store.id)
+        )
+        return [
+            StoreContact(name, address, city, phone or "")
+            for name, address, city, phone in await self._session.execute(stmt)
+        ]
 
     async def get_stock(self, product_id: int) -> list[StoreStock]:
         """Все работающие магазины с остатком товара. Если записи об остатке нет, считаем 0.

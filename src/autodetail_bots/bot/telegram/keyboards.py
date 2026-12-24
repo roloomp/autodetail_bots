@@ -14,6 +14,7 @@ from autodetail_bots.domain.entities import Option
 BACK_TO_START = "back_to_start"
 CATALOG = "catalog"  # корень каталога
 SEARCH_START = "search_start"
+HELP = "help"
 NOOP = "noop"  # номер страницы: кнопка ничего не делает
 CAR_PICK = "car_pick"  # выбор автомобиля с главного экрана
 CAR_CLEAR = "car_clear"  # убрать автомобиль с главного экрана
@@ -147,10 +148,12 @@ def home_keyboard(has_vehicle: bool) -> InlineKeyboardMarkup:
     if has_vehicle:
         builder.button(text="🚗 Сменить авто", callback_data=CAR_PICK)
         builder.button(text="✖️ Убрать авто", callback_data=CAR_CLEAR)
-        builder.adjust(2, 2)
+        builder.button(text="❓ Помощь", callback_data=HELP)
+        builder.adjust(2, 2, 1)
     else:
         builder.button(text="🚗 Подобрать по автомобилю", callback_data=CAR_PICK)
-        builder.adjust(2, 1)
+        builder.button(text="❓ Помощь", callback_data=HELP)
+        builder.adjust(2, 1, 1)
     return builder.as_markup()
 
 

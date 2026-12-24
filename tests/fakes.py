@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, Chat, InaccessibleMessage, InlineKeyboa
 
 from autodetail_bots.bot.telegram import card, catalog, home, search, vehicle
 from autodetail_bots.domain.compatibility import Fitment
-from autodetail_bots.domain.entities import Category, Option, Product, SavedVehicle, StoreStock
+from autodetail_bots.domain.entities import Category, Option, Product, SavedVehicle, StoreContact, StoreStock
 from autodetail_bots.main import build_dispatcher
 
 USER = User(id=100, is_bot=False, first_name="Тест")
@@ -64,6 +64,9 @@ class FakeCatalog:
 
     async def get_fitments_for(self, product_ids: list[int]) -> dict[int, list[Fitment]]:
         return {i: self.data.fitments[i] for i in product_ids if i in self.data.fitments}
+
+    async def list_store_contacts(self) -> list[StoreContact]:
+        return [StoreContact("Центр", "ул. Тестовая, 1", "Якутск", "+7 (4112) 00-00-01")]
 
     async def get_stock(self, product_id: int) -> list[StoreStock]:
         return []

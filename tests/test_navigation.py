@@ -30,7 +30,15 @@ def open_category(chat: Chatting) -> None:
 
 def test_main_menu(chat):
     chat.send("/start")
-    assert list(chat.buttons()) == ["🔍 Поиск", "📂 Каталог", "🚗 Подобрать по автомобилю"]
+    assert list(chat.buttons()) == ["🔍 Поиск", "📂 Каталог", "🚗 Подобрать по автомобилю", "❓ Помощь"]
+
+
+def test_help_shows_store_phones_and_returns_home(chat):
+    chat.send("/start")
+    chat.press("Помощь")
+    assert "+7 (4112) 00-00-01" in chat.text
+    chat.press("В начало")
+    assert "Привет" in chat.text
 
 
 def test_search_pages_first_middle_last(chat):

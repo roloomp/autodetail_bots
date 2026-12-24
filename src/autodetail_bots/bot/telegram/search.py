@@ -8,12 +8,14 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from autodetail_bots.application.product_list import search_page
+from autodetail_bots.bot.help_text import format_help
 from autodetail_bots.bot.list_text import format_list
 from autodetail_bots.bot.telegram.card import render_card
 from autodetail_bots.bot.telegram.common import LeaveFormMiddleware, answer, edit, has_message
 from autodetail_bots.bot.telegram.home import render_home
 from autodetail_bots.bot.telegram.keyboards import (
     BACK_TO_START,
+    HELP,
     SEARCH,
     SEARCH_START,
     ProductCallback,
@@ -129,3 +131,11 @@ async def back_to_start(callback: CallbackQuery, session: AsyncSession) -> None:
     await answer(callback)
     if isinstance(callback.message, Message):
         await edit(callback.message, *await render_home(session, callback.from_user.id))
+
+
+@router.callback_query(F.data == HELP)
+async def show_help(callback: CallbackQuery, session: AsyncSession) -> None:
+    await answer(callback)
+    if isinstance(callback.message, Message):
+        contacts = await CatalogRepository(session).list_store_contacts()
+        await edit(callback.message, format_help(contacts), to_start_keyboard())

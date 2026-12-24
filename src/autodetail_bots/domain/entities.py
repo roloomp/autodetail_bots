@@ -52,3 +52,11 @@ class SavedVehicle:
     year: int
     engine_id: int | None
     label: str  # например, «Toyota Camry, 2018»
+
+
+@dataclass(frozen=True)
+class StoreContact:
+    name: str
+    address: str
+    city: str
+    phone: str
